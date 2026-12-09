@@ -256,7 +256,7 @@ service carries a one-byte body echoing the service number, and a capture that
 starts mid-session begins mid-message - the framing recovers at the next
 message boundary because the length walk stays consistent from there.
 
-## Layer 4### Global settings: opcode 24 reads, opcode 25 writes [confirmed, writing is hazardous]
+### Global settings: opcode 24 reads, opcode 25 writes [confirmed, writing is hazardous]
 
 Device settings are a flat numbered namespace rather than a structured
 document. `op24 {118: id}` reads and `op25 {118: id, 119: value}` writes; 147
@@ -281,6 +281,57 @@ including the settings round trip pass twice over with no power cycle between.
 
 The lesson generalises: elimination finds *a* thing that changes the outcome,
 not necessarily the cause. Two changes in one test is one too many.
+
+### Global settings on a Helix Floor [confirmed on a Helix Floor]
+
+Two `capture.sh globals` runs against a Helix Floor add the following. The
+2026-11-15 run was on stock 3.80. The 2026-12-06 run, which covers the global
+EQ, was on a modified 3.80 build that leaves the global EQ alone; its global EQ
+results were then repeated on stock 3.80 (2026-12-09) by sending opcodes 24,
+25, 76 and 77 directly, and matched.
+
+**Every settings change is announced.** The device sends notification 22 with
+type 25 for each one:
+
+```
+<-- {105: 22, 106: {82: 0, 68: 9, 121: 25, 106: {118: id, 119: value}}}
+```
+
+It follows each op25 that HX Edit sends, carrying the same id and value, and it
+also arrives when the setting is changed on the pedal's own menu, with no
+request from the host. Changing the Floor's Headphones Monitor and Volume Knob
+routing on the pedal produced only these.
+
+**The global EQ is ids 190 to 203, one per control:**
+
+| Id | Control | After Reset Global EQ |
+|---|---|---|
+| 190, 191, 192 | low peak frequency, Q, gain | 110, 0.707, 0.0 |
+| 193, 194, 195 | mid peak frequency, Q, gain | 2000, 0.707, 0.0 |
+| 196, 197, 198 | high peak frequency, Q, gain | 8000, 0.707, 0.0 |
+| 199 | low cut | 19.9 |
+| 200 | high cut | 20100 |
+| 201 | (unnamed) | 0.0 |
+| 202 | (unnamed) | 3 |
+| 203 | enabled | false |
+
+Each control in HX Edit's Global EQ window writes its own id with op25; dragging
+a point on the curve writes the frequency and gain ids together. Opcode 76's
+`55` array holds 13 values, not 11, and they are these ids in order: index `i`
+is id `190 + i`, with `63` standing for 203. Reset Global EQ is opcode 77; it
+answers with the same shape as opcode 76 and is followed by notification 22 for
+each of ids 190 to 203, with no op25 in between.
+
+**Ids reach 380 on a Floor.** HX Edit's Restore Globals Only sends opcode 86
+(answered `103: 1`, accepted), and the device then announces every global
+setting it holds: 295 ids from 0 to 380. Absent from that list are 34, 45, 137
+to 149, 165 to 189 and 204 to 249. HX Edit then reads 87 of them back with
+op24. A probe that stops at 160 misses 161 to 164, the global EQ and
+everything from 250 up.
+
+**Two Floor ids:** 156 is the Volume Knob (1 Multi, 2 1/4" + XLR, 3 1/4",
+4 XLR, 5 Digital) and 158 the Headphones Monitor (1 Multi, 2 1/4", 3 XLR), as
+the pedal's menu set them.
 
 ### Controller assignments [confirmed]
 
@@ -693,7 +744,7 @@ Two real exchanges from our capture:
 | 12 | read an IR's descriptor | `{112: slot}` → the same map opcode 9 sends |
 | 11 | read an IR's samples | `{112: slot, 101: 2}` → a blob of 32-bit floats |
 | 10 | rename an impulse response | `{112: slot, 109: name}` |
-| 76 | read the global EQ | `{}` → `{63: enabled, 55: [11 coefficients]}` |
+| 76 | read the global EQ | `{}` → `{63: enabled, 55: [13 values, ids 190-202]}` |
 | 77 | reset the global EQ | `{}` → the same shape as opcode 76 |
 | 6 | rename preset | `{107: setlist, 108: index, 109: name}` |
 | 68 | set MIDI CC / channel | - |
